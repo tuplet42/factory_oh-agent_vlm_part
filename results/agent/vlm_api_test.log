@@ -1,0 +1,36 @@
+[1] Sending request...
+
+===== VLM API Result =====
+HTTP Status: 200
+Response: ```json
+{
+  "count": 4,
+  "colors": [
+    "blue",
+    "red",
+    "yellow",
+    "green"
+  ]
+}
+```
+Request time: 4.123s
+Usage: {
+  "completion_tokens": 37,
+  "prompt_tokens": 908,
+  "total_tokens": 945,
+  "prompt_tokens_details": {
+    "cached_tokens": 3
+  }
+}
+Timings: {
+  "cache_n": 3,
+  "prompt_n": 905,
+  "prompt_ms": 3082.213,
+  "prompt_per_token_ms": 3.4057602209944755,
+  "prompt_per_second": 293.62020081026196,
+  "predicted_n": 37,
+  "predicted_ms": 917.59,
+  "predicted_per_token_ms": 25.488611111111112,
+  "predicted_per_second": 39.23320873156856
+}
+==========================

@@ -1,0 +1,23 @@
+[1] Loading model...
+Load time: 56.330s
+[2] Preparing input...
+[3] Running inference...
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+
+===== Edge Inference Result =====
+Response: ```json
+{
+  "count": 4,
+  "colors": [
+    "red",
+    "blue",
+    "green",
+    "yellow"
+  ]
+}
+```
+Generation time: 13.025s
+Generated tokens: 37
+Tokens/s: 2.841
+Peak CUDA Memory: 4.039 GiB
+=================================

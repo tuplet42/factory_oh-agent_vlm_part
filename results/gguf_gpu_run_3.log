@@ -1,0 +1,30 @@
+0.01.202.083 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.02.173.225 I cmn          init: llama threadpool init, n_threads = 6
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+0.02.721.419 /home/cjw/ssafy_ws/vlm_ws/llama.cpp/ggml/src/ggml-backend.cpp:329: GGML_ASSERT(buffer) failed
+E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 781.42 MiB on device 0: cudaMalloc failed: out of memory
+0.02.721.443 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate CUDA0 buffer of size 819376128
+[New LWP 3933]
+[New LWP 3934]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/aarch64-linux-gnu/libthread_db.so.1".
+0x0000ffffa0e59980 in __GI___wait4 (pid=<optimized out>, stat_loc=0x0, options=0, usage=0x0) at ../sysdeps/unix/sysv/linux/wait4.c:30
+30	../sysdeps/unix/sysv/linux/wait4.c: No such file or directory.
+#0  0x0000ffffa0e59980 in __GI___wait4 (pid=<optimized out>, stat_loc=0x0, options=0, usage=0x0) at ../sysdeps/unix/sysv/linux/wait4.c:30
+30	in ../sysdeps/unix/sysv/linux/wait4.c
+#1  0x0000ffffa11e3de4 in ggml_print_backtrace () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libggml-base.so.1
+#2  0x0000ffffa11e3f78 in ggml_abort () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libggml-base.so.1
+#3  0x0000ffffa11febfc in ggml_backend_buffer_set_usage () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libggml-base.so.1
+#4  0x0000ffffa19285b4 in mtmd_model_loader::load_tensors(mtmd_model&, ggml_backend_buffer_type*, bool) () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libmtmd.so.1
+#5  0x0000ffffa18f774c in mtmd_model_load(char const*, mtmd_model_params const&, ggml_backend_buffer_type*)::{lambda(mtmd_modality)#1}::operator()(mtmd_modality) const () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libmtmd.so.1
+#6  0x0000ffffa18f7acc in mtmd_model_load(char const*, mtmd_model_params const&, ggml_backend_buffer_type*) () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libmtmd.so.1
+#7  0x0000ffffa185ac48 in mtmd_context::mtmd_context(char const*, llama_model const*, mtmd_context_params const&, bool) () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libmtmd.so.1
+#8  0x0000ffffa1842ec0 in mtmd_get_memory_usage(char const*, mtmd_context_params) () from /home/cjw/ssafy_ws/vlm_ws/llama.cpp/build/bin/libmtmd.so.1
+#9  0x0000aaaae48b9f38 in mtmd_cli_context::mtmd_cli_context(common_params&) ()
+#10 0x0000aaaae48b41b4 in main ()
+[Inferior 1 (process 3931) detached]
+Command terminated by signal 6
+Total elapsed: 4.41 s

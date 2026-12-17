@@ -1,0 +1,45 @@
+0.00.807.060 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.770.042 I cmn          init: llama threadpool init, n_threads = 6
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+0.02.142.648 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 322.49 MiB on device 0: cudaMalloc failed: out of memory
+0.02.142.677 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 338153728
+0.02.164.198 W load_hparams: Qwen-VL models require at minimum 1024 image tokens to function correctly on grounding tasks
+0.02.164.211 W load_hparams: if you encounter problems with accuracy, try adding --image-min-tokens 1024
+0.02.164.212 W load_hparams: more info: https://github.com/ggml-org/llama.cpp/issues/16842
+
+0.02.164.219 W load_hparams: image max tokens is capped to 2116 by default, the model supports up to 4096
+0.02.164.219 W load_hparams: use --image-max-tokens to raise it, this needs more memory
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+0.06.800.900 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 322.49 MiB on device 0: cudaMalloc failed: out of memory
+0.06.800.919 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 338153728
+0.06.808.444 I mtmd_cli_context: chat template example:
+<|im_start|>system
+You are a helpful assistant<|im_end|>
+<|im_start|>user
+Hello<|im_end|>
+<|im_start|>assistant
+Hi there<|im_end|>
+<|im_start|>user
+How are you?<|im_end|>
+<|im_start|>assistant
+
+0.06.808.452 I main: loading model: models/Qwen3-VL-2B-Instruct-GGUF/Qwen3VL-2B-Instruct-Q4_K_M.gguf
+0.06.808.636 W WARN: This is an experimental CLI for testing multimodal capability.
+0.06.808.639 W       For normal use cases, please use the standard llama-cli
+0.07.002.833 I encoding mtmd batch, n_chunks = 1 (done = 1, total = 3)
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+0.07.122.700 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 134.12 MiB on device 0: cudaMalloc failed: out of memory
+0.07.122.720 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 140631040
+0.07.122.730 E encode: failed to allocate compute graph
+0.07.122.750 E Failed to encode mtmd batch, res = 1
+Command exited with non-zero status 1
+Total elapsed: 7.92 s

@@ -1,0 +1,25 @@
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+
+===== BF16 Benchmark Result =====
+Response: ```json
+{
+  "count": 4,
+  "colors": [
+    "blue",
+    "red",
+    "yellow",
+    "green"
+  ]
+}
+```
+Load time: 52.862s
+Preprocess time: 0.332s
+Generation time: 10.401s
+Decode time: 0.001s
+Inference time: 10.733s
+Total time: 76.268s
+Generated tokens: 37
+Tokens/s: 3.557
+Peak CUDA Memory: 4.152 GiB
+=================================
+Wall time: 79.87 seconds
