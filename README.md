@@ -21,33 +21,58 @@ Jetson Orin Nano에서 Vision-Language Model(VLM)을 활용하여 한국어 작�
 
 ## 2. 시스템 아키텍처
 
+
 ```mermaid
 flowchart TD
-    U[한국어 자연어 명령] --> I[Intent Parser]
-    I --> R{명령 유형}
-    R -->|query / pick / deliver| V[VLM 대상 식별]
-    V --> C[Rule-based Validation]
-    R -->|move / return_home / unknown| P[Rule-based Planner]
+    U["한국어 자연어 명령"] --> I["Intent Parser"]
+    I --> R{"명령 유형"}
+
+    R -->|"query / pick / deliver"| V["VLM 대상 식별"]
+    R -->|"move / return_home / unknown"| P["Rule-based Planner"]
+
+    V --> C["Rule-based Validation"]
     C --> P
-    I -->|필수 정보 누락| L[재입력 요청]
-    P --> D[계획 형식 및 인자 검증 - 물리 작업]
-    D --> A[Approval Policy / 상태 사전 검사]
-    P -->|질문 또는 거부된 계획| A
-    ST[RobotState] --> A
-    A -->|정보 조회| Q[한국어 정보 응답]
-    A -->|clarify| L
-    A -->|reject| X[실행 차단]
-    A -->|require_approval| H[사용자 승인]
-    H -->|거부| X
-    H -->|승인| T[Tool Dispatcher / 정책 재검증]
-    A -->|auto_execute - 물리 작업| T
-    T --> B[Local Mock Robot Tools]
-    B --> ST
-    B -->|실패| F[후속 작업 중단]
-    B -. Phase 4.4 예정 .-> N[TCP/JSON Robot Server]
-    S[llama-server / Qwen3-VL / CUDA] --> I
+
+    I -->|"필수 정보 누락"| L["재입력 요청"]
+
+    P -->|"물리 작업"| D["계획 형식 및 인자 검증"]
+    D --> A["Approval Policy"]
+    P -->|"질문 또는 거부된 계획"| A
+
+    ST["Robot State"] --> A
+
+    A -->|"정보 조회"| Q["한국어 정보 응답"]
+    A -->|"clarify"| L
+    A -->|"reject"| X["실행 차단"]
+
+    A -->|"require_approval"| H["사용자 승인"]
+    H -->|"거부"| X
+    H -->|"승인"| T["Tool Dispatcher"]
+
+    A -->|"auto_execute"| T
+
+    T --> B["Local Mock Robot Tools"]
+    B -->|"상태 갱신"| ST
+    B -->|"실패"| F["후속 작업 중단"]
+
+    B -.-> N["TCP/JSON Robot Server - Phase 4.4 예정"]
+
+    S["llama-server - Qwen3-VL - CUDA"] --> I
     S --> V
+
+    classDef ai fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef logic fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef approval fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef blocked fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef future fill:#f1f5f9,stroke:#64748b,color:#334155,stroke-dasharray:5 5
+
+    class I,V,S ai
+    class C,P,D,A,T,B,ST logic
+    class H approval
+    class X,F blocked
+    class N future
 ```
+
 
 텍스트 추론과 이미지 추론은 동일한 VLM 서버를 사용합니다. 이동 및 복귀 명령에는 이미지 추론을 수행하지 않습니다. 행동 순서와 승인 정책은 Python 규칙 기반으로 처리하며, Dispatcher는 실행 직전에 계획과 정책을 재검증합니다. 현재 Tool Calling은 모델의 네이티브 함수 호출이 아니라 Python Planner 및 명시적 함수 registry 기반의 실행 방식입니다.
 
