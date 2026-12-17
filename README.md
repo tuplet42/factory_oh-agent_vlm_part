@@ -1,10 +1,10 @@
 # On-Device VLM Agent for Logistics Robots
 
-Jetson Orin Nano에서 Vision-Language Model(VLM)을 활용하여 한국어 작업 명령을 해석하고, 이미지 속 대상 물체를 식별한 뒤 로봇의 작업 계획을 생성하는 프로젝트입니다.
+Jetson Orin Nano에서 Vision-Language Model(VLM)을 활용하여 한국어 작업 명령을 해석하고, 이미지 속 대상 물체를 식별한 뒤 작업 계획을 생성하고, 상태 기반 실행 정책에 따라 Mock 로봇 Tool을 호출하는 프로젝트입니다.
 
-물류로봇의 상위 의사결정 모듈을 목표로 하며, AI 모델의 추론 결과를 그대로 실행하지 않고 규칙 기반 검증과 행동 계획 생성 단계를 거치도록 설계했습니다.
+물류로봇의 상위 의사결정 모듈을 목표로 하며, AI 모델의 추론 결과를 그대로 실행하지 않고 규칙 기반 검증, 행동 계획 생성, 상태 기반 승인 정책 및 Tool Dispatcher를 거치도록 설계했습니다.
 
-> 개발 상태: Phase 4.2 완료 (2026-12-17). 현재는 고정 이미지 기반 대상 식별 및 작업 계획 생성까지 구현되어 있습니다. 실제 로봇 제어, 사용자 승인, Tool Dispatcher, TCP/ROS2 연동은 아직 구현하지 않았습니다.
+> 개발 상태: Phase 4.3 완료 (2026-12-17). 고정 이미지 기반 대상 식별, 작업 계획 생성, 로컬 Mock Tool 실행, 로봇 상태 관리 및 상황별 사용자 승인까지 구현했습니다. TCP/JSON Mock Integration 및 실제 로봇 제어는 아직 구현하지 않았습니다.
 
 ## 1. 주요 기능
 
@@ -14,6 +14,9 @@ Jetson Orin Nano에서 Vision-Language Model(VLM)을 활용하여 한국어 작�
 - 이미지 기반 블록 색상 및 위치 정보 해석
 - JSON 응답 검증 및 요청 색상과 인식 색상의 일치 여부 검사
 - 규칙 기반 행동 계획 생성 및 모호하거나 지원하지 않는 명령 차단
+- 등록된 Tool의 인자·실행 순서 검증 및 순차 호출, 실패 시 후속 작업 중단
+- RobotState 기반 현재 위치·물체 보유 상태 관리 및 작업 가능성 사전 검사
+- Strict / Conditional 승인 정책과 수동 승인·자동 허용·재입력 요청·차단 분기
 - 서버 및 Agent 실행 스크립트를 통한 반복 개발 환경 구성
 
 ## 2. 시스템 아키텍처
@@ -24,21 +27,29 @@ flowchart TD
     I --> R{명령 유형}
     R -->|query / pick / deliver| V[VLM 대상 식별]
     V --> C[Rule-based Validation]
-    R -->|move / return_home| P[Rule-based Planner]
+    R -->|move / return_home / unknown| P[Rule-based Planner]
     C --> P
-    R -->|unknown| X[명령 거부]
-    P --> D{계획 생성 결과}
-    D -->|rejected| X
-    D -->|query| Q[한국어 정보 응답]
-    D -->|물리 작업| A[작업 계획 출력]
-    A -. 후속 구현 .-> H[사용자 승인]
-    H -.-> T[Tool Dispatcher]
-    T -.-> B[로봇 제어 인터페이스]
+    I -->|필수 정보 누락| L[재입력 요청]
+    P --> D[계획 형식 및 인자 검증 - 물리 작업]
+    D --> A[Approval Policy / 상태 사전 검사]
+    P -->|질문 또는 거부된 계획| A
+    ST[RobotState] --> A
+    A -->|정보 조회| Q[한국어 정보 응답]
+    A -->|clarify| L
+    A -->|reject| X[실행 차단]
+    A -->|require_approval| H[사용자 승인]
+    H -->|거부| X
+    H -->|승인| T[Tool Dispatcher / 정책 재검증]
+    A -->|auto_execute - 물리 작업| T
+    T --> B[Local Mock Robot Tools]
+    B --> ST
+    B -->|실패| F[후속 작업 중단]
+    B -. Phase 4.4 예정 .-> N[TCP/JSON Robot Server]
     S[llama-server / Qwen3-VL / CUDA] --> I
     S --> V
 ```
 
-텍스트 추론과 이미지 추론은 동일한 VLM 서버를 사용합니다. 이동 및 복귀 명령에는 이미지 추론을 수행하지 않습니다. 행동 순서 생성은 LLM 대신 Python 규칙 기반 Planner가 담당합니다.
+텍스트 추론과 이미지 추론은 동일한 VLM 서버를 사용합니다. 이동 및 복귀 명령에는 이미지 추론을 수행하지 않습니다. 행동 순서와 승인 정책은 Python 규칙 기반으로 처리하며, Dispatcher는 실행 직전에 계획과 정책을 재검증합니다. 현재 Tool Calling은 모델의 네이티브 함수 호출이 아니라 Python Planner 및 명시적 함수 registry 기반의 실행 방식입니다.
 
 ## 3. 프로젝트 구조
 
@@ -52,6 +63,15 @@ vlm_ws/
 │   ├── simple_agent.py     # 대상 식별, 프롬프트, JSON 및 색상 검증
 │   ├── intent_parser.py    # 자연어 의도 및 목적지 해석
 │   ├── planner.py          # 규칙 기반 행동 계획 생성
+│   ├── robot_state.py      # 위치, 보유 물체, 마지막 작업 상태
+│   ├── tools.py            # 로컬 Mock 집기·이동·내려놓기
+│   ├── dispatcher.py       # Tool 등록, 검증, 권한 확인 및 순차 실행
+│   ├── approval.py         # 사용자 승인 입력 처리
+│   ├── approval_policy.py  # 상태 기반 승인 정책
+│   ├── test_tools.py       # Mock Tool 테스트
+│   ├── test_dispatcher.py  # Dispatcher 테스트
+│   ├── test_approval_policy.py # 승인 정책 테스트
+│   ├── test_authorization.py   # 실행 권한 테스트
 │   └── agent_main.py       # 통합 Agent 진입점
 ├── edge_test.py            # BF16 모델 배포 테스트
 ├── benchmark_bf16.py       # BF16 추론 성능 측정
@@ -72,7 +92,16 @@ vlm_ws/
 | `simple_agent.py` | 시각적 대상 식별 프롬프트, 정규표현식 기반 요청 색상 추출, JSON 파싱, 응답 검증 |
 | `intent_parser.py` | 동일 VLM의 텍스트 추론으로 intent, target, destination 추출 및 허용 값 검증 |
 | `planner.py` | 검증된 결과를 바탕으로 집기·이동·내려놓기 작업 순서 생성 |
-| `agent_main.py` | Intent Parser → Vision → Validation → Planner 연결, 결과 및 처리 시간 출력 |
+| `robot_state.py` | 현재 위치, 보유 물체 색상, 마지막 작업을 메모리에서 관리 |
+| `tools.py` | `pick_object`, `navigate`, `place_object` Mock 함수 및 상태 갱신 |
+| `dispatcher.py` | 함수 registry, 인자·순서·Intent 검증, 승인 정책 재검증, 실패 시 후속 작업 중단 |
+| `approval.py` | CLI 사용자 승인 및 취소 처리 |
+| `approval_policy.py` | Strict/Conditional 정책, 가상 상태 기반 사전조건 검사 및 실행 분기 |
+| `test_tools.py` | 정상·실패 Tool 동작 및 상태 검증 (8건) |
+| `test_dispatcher.py` | 계획 검증, 승인, 순차 실행 및 실패 처리 (8건) |
+| `test_approval_policy.py` | 상태별 승인 정책과 상태 불변성 검증 (15건) |
+| `test_authorization.py` | 수동/자동 실행 권한 및 우회 차단 검증 (8건) |
+| `agent_main.py` | Intent → Vision → Validation → Planner → Policy → Approval → Dispatcher 통합 및 결과 출력 |
 | `edge_test.py` | Transformers 기반 BF16 모델 로딩 및 추론 확인 |
 | `benchmark_bf16.py` | BF16 로딩·추론 시간 및 메모리 측정 |
 | `run_server.sh` | GGUF 모델과 mmproj를 사용해 CUDA 서버 실행, 로그 저장 |
@@ -338,8 +367,13 @@ curl -fsS http://127.0.0.1:8080/health
 ```text
 ===== Robot Agent Started =====
 Input image: /home/<USER>/ssafy_ws/vlm_ws/test.jpg
-Mode: Planning Only
-종료하려면 exit 또는 종료를 입력하세요.
+Mode: Mock Tool Execution
+Approval mode: conditional
+
+사용 가능한 시스템 명령:
+  status : 현재 로봇 상태 확인
+  policy : 현재 승인 정책 확인
+  exit   : Agent 종료
 
 작업 명령을 입력하세요:
 ```
@@ -413,7 +447,31 @@ python -m compileall -q agent/
 
 실시간 리소스 확인은 별도 터미널에서 `tegrastats`를 실행합니다.
 
-### 7.4. 종료 및 재실행
+### 7.4. Mock Tool 및 실행 정책 테스트 (서버 불필요)
+
+```bash
+source ~/venvs/jetson_ai/bin/activate
+cd ~/ssafy_ws/vlm_ws
+python -u agent/test_tools.py && \
+python -u agent/test_dispatcher.py && \
+python -u agent/test_approval_policy.py && \
+python -u agent/test_authorization.py
+```
+
+총 39개 테스트를 실행합니다. `assert` 검증을 사용하는 코드이므로 `python -O` 옵션은 사용하지 않습니다.
+
+### 7.5. 승인 모드 설정
+
+`agent/agent_main.py`의 `APPROVAL_MODE` 값을 변경한 뒤 Agent만 재실행합니다.
+
+```python
+APPROVAL_MODE = "conditional"  # Mock 환경 전용 자동 이동 허용
+# APPROVAL_MODE = "strict"     # 모든 물리 작업에 수동 승인 요구
+```
+
+현재 설정은 파일에서 직접 변경하는 방식이며 `policy` 명령은 조회만 수행합니다. 아래 예시는 conditional 모드를 기준으로 합니다. 실제 로봇과 연동할 때는 strict를 기본으로 하고 별도 안전 검증을 적용해야 합니다.
+
+### 7.6. 종료 및 재실행
 
 - Agent: `exit`, `quit`, `종료` 또는 `Ctrl+C`
 - 서버: 서버 터미널에서 `Ctrl+C`
@@ -425,10 +483,10 @@ python -m compileall -q agent/
 | Intent | 명령 예시 | 처리 결과 |
 | --- | --- | --- |
 | `query` | 가장 왼쪽 블록 색깔이 뭐야? | 시각 정보 응답 (공간 인식 오류 가능) |
-| `pick` | 빨간색 블록을 집어줘 | 집기 계획 |
-| `deliver` | 파란색 블록을 A 구역으로 옮겨줘 | 집기 → 이동 → 내려놓기 |
-| `move` | B 구역으로 이동해 | 이동 계획, 이미지 추론 생략 |
-| `return_home` | 원래 위치로 돌아가 | HOME 이동 계획 |
+| `pick` | 빨간색 블록을 집어줘 | 승인 후 Mock 집기 |
+| `deliver` | 파란색 블록을 A 구역으로 옮겨줘 | 승인 후 Mock 집기 → 이동 → 내려놓기 |
+| `move` | B 구역으로 이동해 | 상태 및 모드에 따른 Mock 이동, 이미지 추론 생략 |
+| `return_home` | 원래 위치로 돌아가 | 상태 및 모드에 따른 Mock HOME 복귀 |
 | `unknown` | 오늘 날씨 어때? | 작업 거부 |
 
 현재 지원 색상은 red, blue, yellow, green이며 목적지는 A, B, P1, HOME입니다. 목적지 ID는 임시 개발 설정으로 실제 로봇의 맵 좌표와 연결되어 있지 않습니다.
@@ -450,7 +508,7 @@ python -m compileall -q agent/
 }
 ```
 
-현재 Tool 이름은 계획에 포함된 호출 명세일 뿐, 실제 제어 함수는 아닙니다. `requires_approval`은 후속 구현에 사용할 플래그입니다.
+Tool 이름은 `RobotTools`의 Mock 함수에 매핑됩니다. 현재 `requires_approval: true`는 물리 작업 계획임을 나타내는 기존 Planner 계약이며, 실제 수동 승인 필요 여부는 Approval Policy에서 별도로 결정합니다. 승인 후 Dispatcher는 순서대로 Tool을 실행하고 결과 및 RobotState를 기록합니다.
 
 ### 8.2. 잘못된 VLM 응답 검증 사례
 
@@ -476,6 +534,51 @@ Agent 검증 결과:
 
 요청 색상은 Python 정규표현식 기반으로 독립 추출합니다. 지원하지 않는 색상이나 인식 색상 불일치가 발생하면 작업 계획을 생성하지 않습니다. 이 검증은 제한된 색상 어휘를 전제로 하며 모든 자연어 문맥이나 실제 물체 위치를 검증하는 것은 아닙니다.
 
+### 8.3. 상태 기반 승인 정책
+
+| 상황 | Strict | Conditional (Mock 전용) |
+| --- | --- | --- |
+| 상태 확인, 정상 정보 조회 | 자동 응답 | 자동 응답 |
+| 빈 상태의 단일 이동 또는 HOME 복귀 | 수동 승인 | 자동 허용 |
+| 물체를 들고 이동 또는 복귀 | 수동 승인 | 수동 승인 |
+| 집기, 배송, 유효한 내려놓기 계획 | 수동 승인 | 수동 승인 |
+| 이미 물체 보유 중 추가 집기, 빈 상태 내려놓기 | 차단 | 차단 |
+| 모호한 대상, 필수 정보 누락 | 재입력 요청 | 재입력 요청 |
+| 미지원 대상 또는 명령 | 차단 | 차단 |
+
+`place_object`는 배송 계획에서 호출할 수 있지만 단독 자연어 `place` Intent는 아직 지원하지 않습니다. 정보 조회는 Tool을 실행하지 않습니다.
+
+정책 결과의 `action`은 `auto_execute`, `require_approval`, `clarify`, `reject` 중 하나입니다. 사전조건 검사는 임시 물체 보유 상태를 사용하여 실제 상태를 변경하지 않고 계획의 실행 가능성을 확인합니다.
+
+Dispatcher는 전체 계획의 Tool 이름, 인자, 순서 및 Intent 일치 여부를 검증하고 실행 직전 정책을 다시 평가합니다. 결과의 `authorization`은 `manual`, `automatic`, `none`으로 구분합니다. `status`는 실행 단계에서 `completed`, `cancelled`, `failed`, `rejected`로 반환될 수 있으며 재입력 요청은 Agent에서 `clarification_required`로 처리합니다.
+
+### 8.4. 실행 및 상태 변화 예시 (Conditional)
+
+아래는 현재 코드의 기대 동작 예시입니다. 동일한 Agent 프로세스에서 순서대로 실행합니다.
+
+| 입력 | 승인 입력 | 결과 / 상태 |
+| --- | --- | --- |
+| `status` | 없음 | HOME / null |
+| A 구역으로 이동해 | 없음 | automatic, A / null |
+| 파란색 블록을 A 구역으로 옮겨줘 | n | cancelled, A / null 유지 |
+| 빨간색 블록을 집어줘 | y | manual, A / red |
+| 노란색 블록을 집어줘 | 없음 | rejected / already_holding, A / red 유지 |
+| B 구역으로 이동해 | y | manual, B / red |
+| 주황색 블록을 집어줘 | 없음 | rejected / not_found |
+| 원래 위치로 돌아가 | y | manual, HOME / red |
+
+배송 성공 시 최종 상태 예시:
+
+```json
+{
+  "location": "A",
+  "held_object": null,
+  "last_action": "place_object"
+}
+```
+
+이동 실패 시 후속 내려놓기를 실행하지 않으며, 이미 집은 물체의 Mock 보유 상태를 유지합니다. `status`로 현재 상태를 확인할 수 있습니다. 재입력 요청은 이전 명령을 기억하는 대화형 보완 방식이 아니라 전체 명령을 다시 입력받는 방식입니다.
+
 ## 9. 실험 및 검증 결과
 
 ### 9.1. Jetson 모델 배포 비교
@@ -489,7 +592,7 @@ Agent 검증 결과:
 
 GGUF 실행은 평균 wall time 기준 약 4.13배 빨랐고, 관측된 시스템 최대 RAM은 약 24.9% 감소했습니다. 이 비교에는 런타임 및 정밀도 차이가 동시에 포함되어 있으며, 순수 양자화 효과나 상주 API의 응답 속도를 의미하지 않습니다. 정량적인 양자화 정확도 비교는 아직 수행하지 않았습니다.
 
-### 9.2. 통합 Agent 테스트
+### 9.2. Phase 4.2 통합 Agent 테스트
 
 | 항목 | 결과 |
 | --- | --- |
@@ -501,13 +604,30 @@ GGUF 실행은 평균 wall time 기준 약 4.13배 빨랐고, 관측된 시스�
 
 고정 테스트 이미지, 모델 상주, 일부 프롬프트 예시와 동일한 입력으로 진행한 소규모 테스트입니다. 캐시 효과가 포함될 수 있으며 실시간 카메라 환경의 성능 또는 일반화 정확도를 보장하지 않습니다.
 
+### 9.3. Phase 4.3 로컬 Mock 실행 및 승인 검증
+
+| 테스트 | 결과 |
+| --- | --- |
+| Mock Tool | 8/8 |
+| Dispatcher | 8/8 |
+| Approval Policy | 15/15 |
+| Authorization | 8/8 |
+| 최종 단독 테스트 합계 | 39/39 (사용자 성공 보고 기준) |
+| Phase 4.3 초기 통합 테스트 | 11/11 기대 동작 충족 (실행 로그 기준) |
+| Conditional / Strict 통합 | 성공 보고 (최종 상세 로그 미확보) |
+
+초기 통합 로그에서 배송 성공, 사용자 승인 거부 시 상태 유지, 중복 집기 차단, 색상 불일치 차단 및 HOME 복귀를 확인했습니다. 이후 4.3.7에서는 중복 집기를 승인 요청 이전에 차단하고, 빈 상태 이동의 조건부 자동 허용과 수동 승인 구분을 추가했습니다. 최종 단독 및 모드별 통합 테스트의 전체 원본 로그는 별도로 보존하는 것을 권장합니다. 테스트 결과는 제한된 Mock 시나리오에 대한 것이며 실제 하드웨어의 성공률을 의미하지 않습니다.
+
 ## 10. 제한 사항 및 후속 개발
 
 - 현재 `test.jpg`를 사용하는 고정 이미지 기반 테스트입니다.
 - VLM이 좌우 위치나 순서(왼쪽에서 두 번째 등)를 잘못 판단할 수 있습니다. 향후 OpenCV/YOLO 중심 좌표 기반 공간 연산 Tool로 보완할 예정입니다.
 - 색상 추출은 제한된 어휘의 정규표현식 매칭이며 부정문, 복합 명령 및 임의 물체에는 한계가 있습니다.
-- 실제 집기 좌표, 로봇 위치, 물체 보유 상태 및 작업 성공 피드백은 아직 연동하지 않았습니다.
-- 사용자 승인 플래그는 존재하지만 승인 UI 및 실제 Tool 호출은 미구현입니다. 실제 하드웨어 안전 기능을 대신할 수 없습니다.
+- 로봇 위치와 물체 보유 상태는 메모리상의 Mock 상태이며 재실행하면 HOME / null로 초기화됩니다. 실제 집기 좌표, 센서 피드백 및 작업 성공 여부와는 연결되지 않았습니다.
+- 고정 이미지에는 Mock 집기·배송 결과가 반영되지 않습니다. 단독 내려놓기 자연어 Intent와 자동 복구는 아직 미구현입니다.
+- 승인 기능은 CLI 기반이며 GUI 및 Multi-turn 문맥 보완은 미구현입니다.
+- 승인 정책 및 상태 사전 검사는 실제 충돌 방지, 비상 정지, 경로 안전성 검증을 대체하지 않습니다. Conditional 자동 이동은 현재 Mock 환경 전용입니다.
+- TCP/JSON 통신, 원격 장치 응답 검증, Timeout 처리 및 ROS2/실물 연동은 후속 작업입니다.
 
 | Phase | 내용 | 상태 |
 | --- | --- | --- |
@@ -516,8 +636,8 @@ GGUF 실행은 평균 wall time 기준 약 4.13배 빨랐고, 관측된 시스�
 | 3 | Jetson BF16/GGUF 배포 및 성능 비교 | 완료 |
 | 4.1 | 로컬 llama-server API 검증 | 완료 |
 | 4.2 | Intent Parser, Vision, Validation, Planner 통합 | 기초 구현 완료 |
-| 4.3 | Tool Dispatcher, 사용자 승인, 상태 관리 | 예정 |
-| 4.4 | Mock Tool 연동 및 실패 처리 검증 | 예정 |
+| 4.3 | 로컬 Mock Tool, Dispatcher, RobotState, 사용자 승인 및 상황별 승인 정책 | 완료 |
+| 4.4 | TCP/JSON Mock Robot Server 및 Client/Adapter 통합, 통신 실패 검증 | 예정 |
 | 이후 | 실제 카메라 및 TCP/ROS2 로봇 제어 통합 | 예정 |
 
 ## 11. GitHub 관리 및 재현성
@@ -566,4 +686,4 @@ sha256sum models/Qwen3-VL-2B-Instruct-GGUF/*.gguf
 - [llama.cpp](https://github.com/ggml-org/llama.cpp)
 - [Qwen3-VL-2B-Instruct GGUF](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF)
 
-본 문서는 2026-12-16 Jetson 환경 구축 기록, 2026-12-17 엣지 배포 비교 보고서 및 Phase 4.2 실행 로그를 기반으로 작성했습니다.
+본 문서는 2026-12-16 Jetson 환경 구축 기록, 2026-12-17 엣지 배포 비교 보고서, Phase 4.2 및 Phase 4.3 실행 로그와 최종 테스트 성공 보고를 기반으로 갱신했습니다. 설치 절차는 기존 검증 기록을 유지했으며 새 장치에서 전체 재현을 수행한 것은 아닙니다.
