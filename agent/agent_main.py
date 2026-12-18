@@ -17,11 +17,8 @@ from simple_agent import (
 from tools import RobotTools
 from vlm_client import VLMClient
 
-# ==================================================
 # 1. Configuration
-# ==================================================
-
-APPROVAL_MODE = "strict"  # option : strict/conditional
+APPROVAL_MODE = "strict"
 
 VISION_INTENTS = {"query", "pick", "deliver"}
 
@@ -39,8 +36,8 @@ class RobotAgent:
         self.client = VLMClient()
 
         self.intent_parser = IntentParser(self.client)
-
         self.planner = Planner()
+
         self.image_path = Path(image_path)
 
         # Robot State
@@ -58,11 +55,9 @@ class RobotAgent:
         # Manual Approval
         self.approval = ApprovalManager(require_approval=True)
 
-    # JSON 출력
     @staticmethod
     def print_json(title, data):
         print(f"\n=== {title} ===")
-
         print(json.dumps(data, indent=2, ensure_ascii=False))
 
     # 이미지 기반 대상 식별
@@ -84,10 +79,21 @@ class RobotAgent:
         return validate_result(command, parsed)
 
     # 전체 Agent 처리 흐름
-    def process(self, command):
+    def process(self, command, *, execute=False):
+        """
+        execute=False:
+            팀원 시스템 연동용.
+            실행 계획만 반환하며 승인 및 Tool 실행은 수행하지 않는다.
+
+        execute=True:
+            기존 로컬 Mock 실행용.
+            승인 정책과 Tool Dispatcher를 사용한다.
+        """
+
         total_start = time.perf_counter()
 
-        self.print_json("Current Robot State", self.state.to_dict())
+        if execute:
+            self.print_json("Current Robot State", self.state.to_dict())
 
         # 1. 사용자 의도 해석
         start = time.perf_counter()
@@ -99,10 +105,9 @@ class RobotAgent:
             raise
 
         except ValueError as e:
-            # 기존 Intent Parser의 누락 오류 처리
             missing_fields = {
-                "목적지가 지정되지 않았습니다.": "missing_destination",
-                "대상이 지정되지 않았습니다.": "missing_target",
+                "목적지가 지정되지 않았습니다.": ("missing_destination"),
+                "대상이 지정되지 않았습니다.": ("missing_target"),
             }
 
             reason = missing_fields.get(str(e))
@@ -110,7 +115,15 @@ class RobotAgent:
             if reason is None:
                 raise
 
-            plan = {"status": "rejected", "reason": reason, "steps": []}
+            plan = {
+                "status": "rejected",
+                "reason": reason,
+                "steps": [],
+            }
+
+            # 팀원 연동 모드에서는 계획 거부 결과만 반환
+            if not execute:
+                return plan
 
             decision = self.policy.evaluate(plan, self.state)
 
@@ -157,6 +170,14 @@ class RobotAgent:
                 self.dispatcher.validate_plan(plan)
 
             except (ValueError, TypeError) as e:
+                # 팀원 연동용 거부 응답
+                if not execute:
+                    return {
+                        "status": "rejected",
+                        "reason": str(e),
+                        "steps": [],
+                    }
+
                 result = {
                     "status": "rejected",
                     "reason": str(e),
@@ -169,7 +190,28 @@ class RobotAgent:
 
                 return result
 
-        # 5. 승인 정책 판단
+        # 5. 팀원 시스템 연동 모드
+        if not execute:
+            # 외부 시스템에서 모든 물리 작업 승인
+            if plan["status"] == "ready" and plan.get("intent") != "query":
+                plan = {**plan, "requires_approval": True}
+
+            preparation_time = time.perf_counter() - total_start
+
+            print("\n=== Processing Time ===")
+            print(f"Intent:   {intent_time:.3f}s")
+            print(f"Vision:   {vision_time:.3f}s")
+            print(f"Planning: {planning_time:.3f}s")
+            print(f"Total:    {preparation_time:.3f}s")
+
+            # 승인 및 실제 실행은 외부 시스템에서 담당
+            return plan
+
+        # ==========================================
+        # 이후는 기존 로컬 Mock 실행 모드
+        # ==========================================
+
+        # 6. 승인 정책 판단
         start = time.perf_counter()
 
         decision = self.policy.evaluate(plan, self.state)
@@ -180,7 +222,6 @@ class RobotAgent:
 
         action = decision["action"]
 
-        # 처리 시간
         preparation_time = time.perf_counter() - total_start
 
         print("\n=== Processing Time ===")
@@ -190,7 +231,7 @@ class RobotAgent:
         print(f"Policy:   {policy_time:.3f}s")
         print(f"Total:    {preparation_time:.3f}s")
 
-        # 6. 실행 거부 및 추가 정보 요청
+        # 7. 실행 거부 및 추가 정보 요청
         if action in {"reject", "clarify"}:
             self.print_policy_message(decision)
 
@@ -208,19 +249,18 @@ class RobotAgent:
 
             return result
 
-        # 7. 정보 질문
+        # 8. 정보 질문
         if plan["intent"] == "query":
             color = plan["answer"]["color"]
 
             korean_color = COLOR_NAMES_KR.get(color, color)
 
             print("\n=== Agent Decision ===")
-
             print(f"해당 블록은 {korean_color}입니다.")
 
             return plan
 
-        # 8. 작업 승인 판단
+        # 9. 작업 승인 판단
         approved = False
         automatic = False
 
@@ -242,7 +282,7 @@ class RobotAgent:
 
         approval_time = time.perf_counter() - start
 
-        # 9. Tool 실행
+        # 10. Tool 실행
         start = time.perf_counter()
 
         result = self.dispatcher.execute_plan(
@@ -251,7 +291,7 @@ class RobotAgent:
 
         execution_time = time.perf_counter() - start
 
-        # 10. 최종 결과
+        # 11. 최종 결과
         self.print_json("Execution Result", result)
 
         self.print_execution_summary(result)
@@ -273,11 +313,13 @@ class RobotAgent:
         print("\n=== Agent Decision ===")
 
         messages = {
-            "ambiguous": "대상이 모호합니다. 색상이나 위치를 구체적으로 입력해 주세요.",
-            "missing_destination": "목적지를 지정해 주세요.",
-            "missing_target": "대상 물체를 지정해 주세요.",
-            "not_found": "요청한 대상을 찾지 못했습니다.",
-            "unknown_intent": "지원하지 않는 명령입니다.",
+            "ambiguous": (
+                "대상이 모호합니다. 색상이나 위치를 구체적으로 입력해 주세요."
+            ),
+            "missing_destination": ("목적지를 지정해 주세요."),
+            "missing_target": ("대상 물체를 지정해 주세요."),
+            "not_found": ("요청한 대상을 찾지 못했습니다."),
+            "unknown_intent": ("지원하지 않는 명령입니다."),
         }
 
         print(messages.get(decision["reason"], decision["message"]))
@@ -292,7 +334,6 @@ class RobotAgent:
 
         if status == "completed":
             print("모든 작업이 완료되었습니다.")
-
             print(f"Authorization: {result['authorization']}")
 
         elif status == "cancelled":
@@ -346,7 +387,8 @@ def main():
 
                 continue
 
-            agent.process(command)
+            # 독립 실행에서는 기존 Mock 동작 유지
+            agent.process(command, execute=True)
 
         except UnicodeDecodeError:
             print("입력 인코딩 오류입니다. 다시 입력해 주세요.")
